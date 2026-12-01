@@ -20,4 +20,4 @@ def test_config_loads_without_an_api_key(monkeypatch: pytest.MonkeyPatch) -> Non
 
     assert get_api_key() is None
     assert get_default_model() == DEFAULT_MODEL
-    assert DEFAULT_MODEL == "gemini-3.8-flash"
+    assert DEFAULT_MODEL == "gemini-3.5-flash-lite"

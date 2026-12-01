@@ -46,6 +46,7 @@ OUTPUT_COLUMNS = (
     "generated_text",
     "model",
     "latency_ms",
+    "notes",
     "error",
 )
 
@@ -213,6 +214,7 @@ def write_batch_csv(results: list[BatchResultRow], destination: str | Path | Tex
                 "generated_text": result.text if result else "",
                 "model": result.model if result else "",
                 "latency_ms": result.latency_ms if result else "",
+                "notes": (result.notes if result else "") or "",
                 "error": item.error or "",
             }
         )

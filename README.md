@@ -9,7 +9,7 @@ AI Text Generation Studio is a focused writing assistant that turns a short brie
 - **Adjust the output** with tone, audience, target length, temperature, and model.
 - **Inspect the prompt** before you generate, so you can see how each control is written into the messages sent to the model.
 - **Run a batch**: upload a CSV of briefs or source texts and download a CSV of drafts. A sample file is included.
-- **Show demo-friendly metadata** in the interface: the model name and the response latency. The default model is a current Gemini Flash model, which is fast enough for a live walkthrough.
+- **Show demo-friendly metadata** in the interface: the model name and the response latency. The default model is `gemini-3.5-flash-lite`, a current lower-demand Flash-Lite model that is a better starting point when busier models return 503 errors.
 - **Keep an optional local history** of recent drafts. History files stay on your machine and are not committed to git.
 
 ## Who it is for
@@ -52,9 +52,9 @@ pytest
 ## How batch mode works
 
 1. Open the **Batch** tab and, if you wish, download `data/sample_batch.csv`.
-2. Each row is one drafting job. The required columns are `mode` and `content_type`. Optional columns are `tone`, `audience`, `target_length`, `brief`, `source_text`, `temperature`, and `model`.
+2. Each row is one drafting job. The required columns are `mode` and `content_type`. Optional columns are `tone`, `audience`, `target_length`, `brief`, `source_text`, `temperature`, `thinking_level`, and `model`.
 3. Use `generate` with a `brief`, or `rewrite` / `expand` / `shorten` with `source_text`. An optional brief can be added as extra guidance when you are refining existing text.
-4. The app validates every row before calling the model, then writes a results CSV with the original fields plus `generated_text`, `model`, `latency_ms`, `status`, and `error`.
+4. The app validates every row before calling the model, then writes a results CSV with the original fields plus `generated_text`, `model`, `latency_ms`, `notes`, `status`, and `error`.
 5. Invalid rows are reported in the results file; they do not stop the rest of the batch. The sample file contains five rows, covering generate, rewrite, expand, and shorten.
 
 The default row limit is 50, which is enough to show a small data workflow without turning the demo into a long unattended job.
@@ -101,9 +101,11 @@ That design makes the behaviour easier to explain in an interview and easier to 
 - `python-dotenv` for local configuration
 - `pytest` for unit tests (prompt building, validation, and batch CSV handling, with the model mocked)
 
-The default model is `gemini-3.8-flash`, a current Gemini Flash model published in the official [Gemini models](https://ai.google.dev/gemini-api/docs/models) list. `gemini-4-hydrogen` is available in the sidebar as a stronger Gemini 4 option. Create a key in [Google AI Studio](https://aistudio.google.com/apikey).
+The default model is `gemini-3.5-flash-lite`, a current public Gemini model from the official [Gemini models](https://ai.google.dev/gemini-api/docs/models) list (verified 1 December 2026). The sidebar also includes `gemini-3.6-flash`, `gemini-3.8-flash`, `gemini-4-hydrogen`, `gemini-4-neon`, `gemini-4-argon`, and `gemini-4-carbon`. Retired 2.5 and 2.0 models are not included. Create a key in [Google AI Studio](https://aistudio.google.com/apikey).
 
-Current Gemini 4 and Gemini 3.6+ models ignore a custom temperature setting. The app still exposes temperature for older models, and uses **thinking level** (low, medium, or high) to trade speed for more deliberate drafts on current models. The default thinking level is low, which keeps a live demo responsive.
+If Gemini returns a high-demand **503** (or a similar temporary capacity error), the app retries the same model after 1s, 2s, and 4s. If the error persists, it automatically falls back through a lighter chain: the model you selected, then `gemini-3.5-flash-lite`, `gemini-3.6-flash`, and `gemini-3.8-flash`, skipping any model already tried. Authentication or invalid-key errors are not retried or diverted to another model. The interface shows which model eventually succeeded, or that every fallback failed, together with the model name and latency.
+
+Current Gemini 4 and Gemini 3.6+ models ignore a custom temperature setting. The app still exposes temperature for models that honour it (including `gemini-3.5-flash-lite`), and uses **thinking level** (low, medium, or high) to trade speed for more deliberate drafts. The default thinking level is low, which keeps a live demo responsive and reduces load during busy periods.
 
 API keys are read from `.env` and are never committed. `.env.example` shows the required variables. Set `GEMINI_API_KEY`. `GOOGLE_API_KEY` is accepted as a fallback if `GEMINI_API_KEY` is unset.
 
@@ -138,14 +140,14 @@ This is a portfolio project. Describe what it does and how it is built; do not p
 - Why the prompt is a template library rather than an ad-hoc string: each content type has a named contract, and tone, audience, and length are applied in one place.
 - How user text is delimited so a brief cannot easily override the system role.
 - How batch mode reuses the same validation and generation path as the interactive tabs.
-- Why the interface shows the model name and latency, and why a fast Flash model helps in a live demo.
+- Why the interface shows the model name and latency, why the default is a lower-demand Flash-Lite model, and how retries and fallback recover from temporary 503 errors.
 
 **How to demo (about two to three minutes)**
 
 1. Start the app and open **Preview the prompt that will be sent**. Show how a brief, tone, audience, and length appear in the user message.
-2. Generate a professional email from a short brief. Point out the streamed draft, the model name, and the latency.
+2. Generate a professional email from a short brief. Point out the streamed draft, the model name, and the latency. Keep thinking level on **low** for a short draft.
 3. Switch to **Refine**, paste that draft, and shorten it or change the tone.
-4. If time allows, open the **Batch** tab with `data/sample_batch.csv` and explain the columns and the results file. You do not need to wait for every row if time is short.
+4. If time allows, open the **Batch** tab with `data/sample_batch.csv` and explain the columns and the results file. You do not need to wait for every row if time is short. Mention that a 503 on a busy Gemini 4 model is retried and, if needed, falls back to Flash-Lite automatically.
 
 Suggested brief for the live email: *Thank a hiring manager after a first-round interview for a Generative AI Engineer role. Mention a continued interest in production LLM applications and ask about the next step.*
 

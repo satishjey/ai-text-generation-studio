@@ -29,11 +29,19 @@ from src.config import (
     SAMPLE_BATCH_CSV,
     THINKING_LEVELS,
     TONES,
+    format_model_choice,
     get_api_key,
     get_default_model,
+    model_description,
     model_supports_temperature,
 )
-from src.generator import MissingAPIKeyError, StreamDelta, TextGenerator
+from src.generator import (
+    CapacityError,
+    MissingAPIKeyError,
+    StatusUpdate,
+    StreamDelta,
+    TextGenerator,
+)
 from src.history import append_history, load_history
 from src.prompts import list_templates, preview_prompt
 from src.validation import GenerationRequest, ValidationError, validate_request
@@ -96,9 +104,12 @@ def _render_sidebar(*, api_key_present: bool) -> dict[str, Any]:
             "Model",
             options=model_options,
             index=model_options.index(default_model),
-            help="gemini-3.8-flash is a current Flash model and is fast enough "
-            "for a live demo. gemini-4-hydrogen is a stronger Gemini 4 option.",
+            format_func=format_model_choice,
+            help="If a model is busy, the app retries and then falls back to a "
+            "lighter Flash model. The default, Gemini 3.5 Flash-Lite, is usually "
+            "the most available choice.",
         )
+        st.caption(model_description(model) or "")
         thinking_level = st.selectbox(
             "Thinking level",
             options=list(THINKING_LEVELS),
@@ -286,6 +297,7 @@ def _run_single_form(
 
 
 def _generate_and_display(request: GenerationRequest) -> None:
+    status = st.empty()
     output = st.empty()
     meta = st.empty()
     pieces: list[str] = []
@@ -294,7 +306,12 @@ def _generate_and_display(request: GenerationRequest) -> None:
         result = None
         with st.spinner("Generating…"):
             for event in generator.generate_stream(request):
-                if isinstance(event, StreamDelta):
+                if isinstance(event, StatusUpdate):
+                    status.warning(event.message)
+                    if event.reset_output:
+                        pieces = []
+                        output.markdown("")
+                elif isinstance(event, StreamDelta):
                     pieces.append(event.text)
                     output.markdown(_as_display("".join(pieces)))
                 else:
@@ -303,7 +320,11 @@ def _generate_and_display(request: GenerationRequest) -> None:
             st.error("The model returned no result.")
             return
         output.markdown(_as_display(result.text or "".join(pieces)))
-        meta.info(_format_meta(result.model, result.latency_ms, result.total_tokens))
+        if result.notes:
+            status.info(result.notes)
+        else:
+            status.empty()
+        meta.info(_format_meta(result, request.model))
         st.session_state.setdefault("history_entries", [])
         st.session_state.history_entries.insert(
             0,
@@ -323,6 +344,8 @@ def _generate_and_display(request: GenerationRequest) -> None:
             pass
     except MissingAPIKeyError as exc:
         st.error(str(exc))
+    except CapacityError as exc:
+        status.error(str(exc))
     except Exception as exc:  # noqa: BLE001 — show API or network errors in the UI
         st.error(f"Generation failed: {exc}")
 
@@ -462,10 +485,15 @@ def _render_history() -> None:
             st.markdown(_as_display(str(entry.get("output", ""))))
 
 
-def _format_meta(model: str, latency_ms: int, total_tokens: int | None) -> str:
-    parts = [f"Model: `{model}`", f"Latency: **{latency_ms} ms**"]
-    if total_tokens is not None:
-        parts.append(f"Tokens: {total_tokens}")
+def _format_meta(result, requested_model: str) -> str:
+    model_text = f"Model: `{result.model}`"
+    if result.fallback_used and requested_model and requested_model != result.model:
+        model_text += f" (fell back from `{requested_model}`)"
+    elif result.retried:
+        model_text += " (after retry)"
+    parts = [model_text, f"Latency: **{result.latency_ms} ms**"]
+    if result.total_tokens is not None:
+        parts.append(f"Tokens: {result.total_tokens}")
     return "  ·  ".join(parts)
 
 
