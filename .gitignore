@@ -1,0 +1,31 @@
+# Secrets and local environment
+.env
+.streamlit/secrets.toml
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+build/
+
+# Local generation history and batch outputs
+outputs/
+data/history/
+*.log
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
