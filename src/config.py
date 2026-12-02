@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -79,81 +78,22 @@ FALLBACK_MODELS: tuple[str, ...] = (
 )
 RETRY_BACKOFF_SECONDS: tuple[int, ...] = (1, 2, 4)
 
-DEFAULT_TEMPERATURE = 0.6
-MIN_TEMPERATURE = 0.0
-MAX_TEMPERATURE = 1.5
 
-THINKING_LEVELS: tuple[str, ...] = ("low", "medium", "high")
-DEFAULT_THINKING_LEVEL = "low"
-
-MAX_INPUT_CHARS = 12_000
-MAX_AUDIENCE_CHARS = 200
-MAX_BATCH_ROWS = 50
-
-DEFAULT_TONE = "formal"
-DEFAULT_AUDIENCE = "working professionals"
-DEFAULT_LENGTH = "medium"
-
-# Modest completion caps keep drafts in range and avoid runaway responses.
-MAX_COMPLETION_TOKENS = {
-    "short": 400,
-    "medium": 900,
-    "long": 1_800,
-}
-
-HISTORY_DIR = ROOT_DIR / "outputs"
-HISTORY_FILE = HISTORY_DIR / "history.jsonl"
-SAMPLE_BATCH_CSV = ROOT_DIR / "data" / "sample_batch.csv"
-
-CONTENT_TYPES: tuple[str, ...] = (
-    "professional_email",
-    "executive_summary",
-    "blog_article",
-    "product_description",
-    "social_post",
+SYSTEM_PROMPT = (
+    "You are a helpful assistant. Answer what the user typed clearly and "
+    "directly, using earlier messages in this thread as context. If you do "
+    "not know something, say so rather than inventing an answer."
 )
 
-CONTENT_TYPE_LABELS: dict[str, str] = {
-    "professional_email": "Professional email",
-    "executive_summary": "Executive summary",
-    "blog_article": "Blog / article draft",
-    "product_description": "Product description",
-    "social_post": "Social post",
-}
-
-MODES: tuple[str, ...] = ("generate", "rewrite", "expand", "shorten")
-
-MODE_LABELS: dict[str, str] = {
-    "generate": "Generate from a brief",
-    "rewrite": "Rewrite",
-    "expand": "Expand",
-    "shorten": "Shorten",
-}
-
-TONES: tuple[str, ...] = (
-    "formal",
-    "concise",
-    "friendly",
-    "persuasive",
-    "neutral",
-)
-
-LENGTHS: tuple[str, ...] = ("short", "medium", "long")
-
-AUDIENCE_PRESETS: tuple[str, ...] = (
-    "working professionals",
-    "hiring managers",
-    "company directors",
-    "customers",
-    "technical teams",
-    "investors",
-    "small business owners",
-    "general public",
-)
+MAX_MESSAGE_CHARS = 12_000
+MAX_OUTPUT_TOKENS = 4_096
 
 API_KEY_ENV_PRIMARY = "GEMINI_API_KEY"
 API_KEY_ENV_FALLBACK = "GOOGLE_API_KEY"
 API_KEY_HELP_URL = "https://aistudio.google.com/apikey"
+
+THINKING_LEVELS: tuple[str, ...] = ("low", "medium", "high")
+DEFAULT_THINKING_LEVEL = "low"
 
 
 def get_api_key() -> str | None:
@@ -169,22 +109,6 @@ def get_default_model() -> str:
     """Return the configured default model, falling back to the project default."""
     model = os.getenv("GEMINI_MODEL", "").strip()
     return model or DEFAULT_MODEL
-
-
-def model_supports_temperature(model: str) -> bool:
-    """Return whether a model still honours a custom temperature.
-
-    Official Gemini text-generation docs (December 2026) state that Gemini 4
-    and Gemini 3.6+ ignore temperature, top_p, and top_k and return a
-    deprecation warning header. Those parameters should not be sent.
-    """
-    name = model.strip().lower()
-    if name.startswith("gemini-4"):
-        return False
-    match = re.match(r"gemini-3\.(\d+)", name)
-    if match:
-        return int(match.group(1)) < 6
-    return True
 
 
 def format_model_choice(model_id: str) -> str:

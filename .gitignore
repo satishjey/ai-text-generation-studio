@@ -20,9 +20,8 @@ htmlcov/
 dist/
 build/
 
-# Local generation history and batch outputs
+# Local output files
 outputs/
-data/history/
 *.log
 
 # OS / editor

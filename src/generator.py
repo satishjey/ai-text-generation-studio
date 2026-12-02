@@ -1,4 +1,4 @@
-"""Gemini client wrapper for single and streamed text generation."""
+"""Gemini client wrapper for streamed chat with retries and fallback."""
 
 from __future__ import annotations
 
@@ -9,16 +9,15 @@ from typing import Any
 
 from google import genai
 
+from src.chat import ChatMessage, build_chat_input
 from src.config import (
     API_KEY_HELP_URL,
-    MAX_COMPLETION_TOKENS,
+    MAX_OUTPUT_TOKENS,
     RETRY_BACKOFF_SECONDS,
+    SYSTEM_PROMPT,
     fallback_chain,
     get_api_key,
-    model_supports_temperature,
 )
-from src.prompts import build_messages
-from src.validation import GenerationRequest
 
 Sleeper = Callable[[float], None]
 
@@ -58,8 +57,17 @@ class CapacityError(RuntimeError):
 
 
 @dataclass(frozen=True)
+class ChatRequest:
+    """A validated chat turn, including the earlier thread."""
+
+    messages: tuple[ChatMessage, ...]
+    model: str
+    thinking_level: str
+
+
+@dataclass(frozen=True)
 class GenerationResult:
-    """The completed draft plus the metadata useful in a live demo."""
+    """The completed reply plus the metadata useful in a live demo."""
 
     text: str
     model: str
@@ -98,7 +106,7 @@ def require_api_key() -> str:
 
 
 class TextGenerator:
-    """Thin Gemini Interactions API wrapper used by the UI and batch mode."""
+    """Gemini Interactions API wrapper used by the chat UI."""
 
     def __init__(
         self,
@@ -110,8 +118,8 @@ class TextGenerator:
         self._client = client or genai.Client(api_key=self.api_key)
         self._sleep: Sleeper = sleeper or time.sleep
 
-    def generate(self, request: GenerationRequest) -> GenerationResult:
-        """Generate a complete draft, with retries and fallback on 503 errors."""
+    def generate(self, request: ChatRequest) -> GenerationResult:
+        """Return a complete reply, with retries and fallback on 503 errors."""
         result: GenerationResult | None = None
         for event in self._execute(request, stream=False):
             if isinstance(event, GenerationResult):
@@ -121,13 +129,13 @@ class TextGenerator:
         return result
 
     def generate_stream(
-        self, request: GenerationRequest
+        self, request: ChatRequest
     ) -> Iterator[StreamDelta | StatusUpdate | GenerationResult]:
         """Yield status updates and text deltas, then a final GenerationResult."""
         yield from self._execute(request, stream=True)
 
     def _execute(
-        self, request: GenerationRequest, *, stream: bool
+        self, request: ChatRequest, *, stream: bool
     ) -> Iterator[StreamDelta | StatusUpdate | GenerationResult]:
         started = time.perf_counter()
         last_error: BaseException | None = None
@@ -192,7 +200,7 @@ class TextGenerator:
         raise CapacityError(request.model, tried, last_error)
 
     def _generate_once(
-        self, request: GenerationRequest, started: float
+        self, request: ChatRequest, started: float
     ) -> GenerationResult:
         interaction = self._client.interactions.create(
             **self._params(request, stream=False)
@@ -211,7 +219,7 @@ class TextGenerator:
         )
 
     def _stream_once(
-        self, request: GenerationRequest, started: float
+        self, request: ChatRequest, started: float
     ) -> Iterator[StreamDelta | GenerationResult]:
         stream = self._client.interactions.create(**self._params(request, stream=True))
         chunks: list[str] = []
@@ -242,28 +250,15 @@ class TextGenerator:
             total_tokens=_usage_field(usage, "total_tokens"),
         )
 
-    def _params(self, request: GenerationRequest, *, stream: bool) -> dict[str, Any]:
-        messages = build_messages(request)
-        system = next(
-            (message["content"] for message in messages if message["role"] == "system"),
-            "",
-        )
-        user = next(
-            (message["content"] for message in messages if message["role"] == "user"),
-            "",
-        )
-        generation_config: dict[str, Any] = {
-            "max_output_tokens": MAX_COMPLETION_TOKENS[request.target_length],
-            "thinking_level": request.thinking_level,
-        }
-        # Gemini 4 and Gemini 3.6+ ignore temperature and warn if it is sent.
-        if model_supports_temperature(request.model):
-            generation_config["temperature"] = request.temperature
+    def _params(self, request: ChatRequest, *, stream: bool) -> dict[str, Any]:
         return {
             "model": request.model,
-            "system_instruction": system,
-            "input": user,
-            "generation_config": generation_config,
+            "system_instruction": SYSTEM_PROMPT,
+            "input": build_chat_input(list(request.messages)),
+            "generation_config": {
+                "max_output_tokens": MAX_OUTPUT_TOKENS,
+                "thinking_level": request.thinking_level,
+            },
             "stream": stream,
             "store": False,
         }
@@ -394,7 +389,6 @@ def _delta_text(delta: Any) -> str:
         return ""
     delta_type = getattr(delta, "type", None)
     if delta_type not in {"text", "TEXT", None}:
-        # Some SDK versions may return an enum; compare its value too.
         value = getattr(delta_type, "value", delta_type)
         if value not in {"text", "TEXT"}:
             return ""

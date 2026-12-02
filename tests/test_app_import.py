@@ -16,8 +16,10 @@ def test_app_module_imports_without_running_the_ui() -> None:
 def test_config_loads_without_an_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
-    from src.config import DEFAULT_MODEL, get_api_key, get_default_model
+    from src.config import AVAILABLE_MODELS, DEFAULT_MODEL, get_api_key, get_default_model
 
     assert get_api_key() is None
     assert get_default_model() == DEFAULT_MODEL
     assert DEFAULT_MODEL == "gemini-3.5-flash-lite"
+    assert "gemini-3.5-flash-lite" in AVAILABLE_MODELS
+    assert "gemini-4-hydrogen" in AVAILABLE_MODELS
